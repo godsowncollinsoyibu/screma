@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screma: School Result Management</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@700&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--paper:#fdfdf8;--ink:#171b26;--blue:#1f3a93;--on:#fff;--red:#c62828;--rule:#c9d7f0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#10131c;--ink:#eef0f6;--blue:#9db2ff;--on:#10131c;--red:#ff8a80;--rule:#303b5c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 'Source Sans 3',system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px 16px 48px}
+h1,h2{font-family:'Source Serif 4',Georgia,serif;color:var(--blue);margin:20px 0 8px}
+h1{border-bottom:3px double var(--red);margin-top:0}
+label{display:block;font-weight:600;margin-bottom:8px}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--blue);border-radius:4px;padding:8px;width:100%}
+button{cursor:pointer;background:var(--blue);color:var(--on);font-weight:600;margin:4px 0}
+.plain{background:none;color:var(--blue)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid var(--rule);padding:6px 8px;text-align:left}
+.fail{color:var(--red);font-weight:600}
+@media print{.no-print{display:none!important}:root{--paper:#fff;--ink:#000;--blue:#1f3a93;--red:#c62828;--rule:#999}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect } = React;
+// The publishable key is safe in a web page because Row Level Security protects the data
+const db = supabase.createClient("https://okxpkkjndbqfcnglbhtf.supabase.co", "sb_publishable_ZMHDCz3K0JcLpyfcx6PXpA_WUEbKkxo");
+const TERMS = ["First Term", "Second Term", "Third Term"];
+const grade = t => t >= 75 ? ["A", "Excellent"] : t >= 65 ? ["B", "Very good"] : t >= 50 ? ["C", "Credit"] : t >= 45 ? ["D", "Pass"] : t >= 40 ? ["E", "Fair"] : ["F", "Fail"];
+const fields = e => { e.preventDefault(); return Object.fromEntries(new FormData(e.target)); };
+
+function Login() {
+  const [message, setMessage] = useState("");
+  async function submit(e) {
+    const { email, password } = fields(e);
+    const creating = e.nativeEvent.submitter.value === "signup";
+    setMessage("Please wait…");
+    const { data, error } = await db.auth[creating ? "signUp" : "signInWithPassword"]({ email, password });
+    setMessage(error ? error.message : creating && !data.session ? "Check your email to confirm your account." : "");
+  }
+  return (
+    <main>
+      <h1>Screma</h1>
+      <p>Record scores and print report sheets.</p>
+      <form onSubmit={submit}>
+        <label>Email<input name="email" type="email" required /></label>
+        <label>Password<input name="password" type="password" minLength="6" required /></label>
+        <button value="login">Log in</button>
+        <button value="signup" className="plain">Create teacher account</button>
+      </form>
+      <p role="status">{message}</p>
+    </main>
+  );
+}
+
+function Records() {
+  const [students, setStudents] = useState([]);
+  const [scores, setScores] = useState([]);
+  const [remarks, setRemarks] = useState([]);
+  const [session, setSession] = useState("2026/2027");
+  const [term, setTerm] = useState(TERMS[0]);
+  const [selected, setSelected] = useState("");
+  const [error, setError] = useState("");
+
+  async function refresh() {
+    const results = await Promise.all([
+      db.from("students").select("*").order("name"),
+      db.from("scores").select("*").eq("session", session).eq("term", term),
+      db.from("remarks").select("*").eq("session", session).eq("term", term)
+    ]);
+    const failed = results.find(r => r.error);
+    if (failed) return setError(failed.error.message);
+    setStudents(results[0].data); setScores(results[1].data); setRemarks(results[2].data);
+  }
+  useEffect(() => { refresh(); }, [session, term]);
+
+  async function run(query) {
+    const { error } = await query;
+    setError(error ? error.message : "");
+    if (!error) await refresh();
+    return !error;
+  }
+
+  async function addStudent(e) {
+    const form = e.target;
+    const { name, class_name } = fields(e);
+    if (await run(db.from("students").insert({ name: name.trim(), class_name: class_name.trim().toUpperCase() }))) form.reset();
+  }
+  async function addScore(e) {
+    const form = e.target;
+    const { subject, ca, exam } = fields(e);
+    if (await run(db.from("scores").upsert({ student_id: selected, session, term, subject: subject.trim().toUpperCase(), ca: Number(ca), exam: Number(exam) }))) form.reset();
+  }
+  function saveRemark(e) {
+    const { remark } = fields(e);
+    run(db.from("remarks").upsert({ student_id: selected, session, term, remark }));
+  }
+
+  const rows = id => scores.filter(s => s.student_id === id);
+  const average = id => { const r = rows(id); return r.length ? r.reduce((sum, s) => sum + s.ca + s.exam, 0) / r.length : null; };
+  const student = students.find(s => s.id === selected);
+  const classmates = student ? students.filter(s => s.class_name === student.class_name && average(s.id) !== null) : [];
+  const mine = student ? average(student.id) : null;
+  const position = mine === null ? "-" : 1 + classmates.filter(s => average(s.id) > mine).length;
+  const remark = remarks.find(r => r.student_id === selected)?.remark || "";
+
+  return (
+    <main>
+      <div className="no-print">
+        <h1>Screma</h1>
+        <button className="plain" onClick={() => db.auth.signOut()}>Log out</button>
+        {error && <p className="fail" role="alert">{error}</p>}
+        <div className="cols">
+          <label>Session<select value={session} onChange={e => setSession(e.target.value)}>{["2025/2026", "2026/2027", "2027/2028"].map(s => <option key={s}>{s}</option>)}</select></label>
+          <label>Term<select value={term} onChange={e => setTerm(e.target.value)}>{TERMS.map(t => <option key={t}>{t}</option>)}</select></label>
+        </div>
+        <h2>Add student</h2>
+        <form className="cols" onSubmit={addStudent}>
+          <label>Full name<input name="name" required /></label>
+          <label>Class<input name="class_name" placeholder="JSS 1" required /></label>
+          <button>Add student</button>
+        </form>
+        <h2>Enter scores</h2>
+        <label>Student<select value={selected} onChange={e => setSelected(e.target.value)}>
+          <option value="">Choose a student</option>
+          {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.class_name})</option>)}
+        </select></label>
+        {student && <form className="cols" onSubmit={addScore}>
+          <label>Subject<input name="subject" required /></label>
+          <label>CA (40)<input name="ca" type="number" min="0" max="40" required /></label>
+          <label>Exam (60)<input name="exam" type="number" min="0" max="60" required /></label>
+          <button>Save score</button>
+        </form>}
+      </div>
+
+      {student && <section>
+        <h2>Report sheet</h2>
+        <p><b>{student.name}</b>, {student.class_name}<br />{term}, {session} session</p>
+        <div className="scroll"><table>
+          <thead><tr><th>Subject</th><th>CA</th><th>Exam</th><th>Total</th><th>Grade</th><th>Remark</th><th className="no-print"></th></tr></thead>
+          <tbody>{rows(student.id).map(s => {
+            const [letter, word] = grade(s.ca + s.exam);
+            return (
+              <tr key={s.subject}>
+                <td>{s.subject}</td><td>{s.ca}</td><td>{s.exam}</td><td>{s.ca + s.exam}</td>
+                <td className={letter === "F" ? "fail" : ""}>{letter}</td><td>{word}</td>
+                <td className="no-print"><button className="plain" aria-label={"Delete " + s.subject} onClick={() => confirm(`Delete ${s.subject}?`) && run(db.from("scores").delete().match({ student_id: s.student_id, session, term, subject: s.subject }))}>✕</button></td>
+              </tr>
+            );
+          })}</tbody>
+        </table></div>
+        <p>Average: <b>{mine === null ? "-" : mine.toFixed(1)}</b><br />Position in class: <b>{position}</b> of {classmates.length}</p>
+        <p>Teacher’s remark: {remark || "……………………"}</p>
+        <div className="no-print">
+          <form key={selected + term + session + remark} onSubmit={saveRemark}>
+            <label>Teacher’s remark<textarea name="remark" defaultValue={remark} required /></label>
+            <button>Save remark</button>
+          </form>
+          <button onClick={() => print()}>Print report sheet</button>
+          <button className="plain" onClick={async () => { if (confirm(`Delete ${student.name} and all their results?`) && await run(db.from("students").delete().eq("id", student.id))) setSelected(""); }}>Delete student</button>
+        </div>
+      </section>}
+    </main>
+  );
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  useEffect(() => {
+    const { data } = db.auth.onAuthStateChange((_, s) => setUser(s?.user ?? null));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  return user ? <Records key={user.id} /> : <Login />;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
