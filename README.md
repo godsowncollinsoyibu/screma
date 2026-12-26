@@ -9,7 +9,7 @@ School Result Management for teachers.
 - Teacher's remark and printable report sheet
 
 ## Built with
-React 18, JavaScript, CSS and Supabase (Auth, PostgreSQL, Row Level Security). No build step.
+React 18, JavaScript, CSS and Supabase (Auth, PostgreSQL, Row Level Security)
 
 ## Setup
 1. Run `schema.sql` in the Supabase SQL Editor.
