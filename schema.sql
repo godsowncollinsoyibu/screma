@@ -1,4 +1,3 @@
--- Run once in the Supabase SQL Editor
 create table students (
   id uuid primary key default gen_random_uuid(),
   teacher_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -22,7 +21,6 @@ create table remarks (
   primary key (student_id, session, term)
 );
 
--- Row Level Security: a teacher only reaches their own students
 alter table students enable row level security;
 alter table scores enable row level security;
 alter table remarks enable row level security;
